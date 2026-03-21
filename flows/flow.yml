@@ -9,33 +9,41 @@ definition:
       type: AgentComponent
       prompt_id: "fetch_prompt"
       inputs:
-        - "context:goal"
+        - from: "context:goal"
+          as: "goal"
       toolset:
-        - tool_name: get_merge_request
-        - tool_name: list_merge_requests
+        - "get_merge_request"
+        - "list_merge_requests"
       ui_log_events:
         - on_agent_final_answer
         - on_tool_execution_success
+
     - name: "carbon_calculator"
       type: AgentComponent
       prompt_id: "calculate_prompt"
       inputs:
-        - "context:goal"
-        - "pipeline_fetcher:output"
+        - from: "context:goal"
+          as: "goal"
+        - from: "pipeline_fetcher:output"
+          as: "pipeline_data"
       ui_log_events:
         - on_agent_final_answer
+
     - name: "report_publisher"
       type: AgentComponent
       prompt_id: "publish_prompt"
       inputs:
-        - "context:goal"
-        - "carbon_calculator:output"
+        - from: "context:goal"
+          as: "goal"
+        - from: "carbon_calculator:output"
+          as: "carbon_report"
       toolset:
-        - tool_name: create_merge_request_note
-        - tool_name: create_issue_note
+        - "create_merge_request_note"
+        - "create_issue_note"
       ui_log_events:
         - on_agent_final_answer
         - on_tool_execution_success
+
   prompts:
     - prompt_id: "fetch_prompt"
       name: "Pipeline Data Fetcher"
@@ -51,6 +59,7 @@ definition:
       unit_primitives: []
       params:
         timeout: 120
+
     - prompt_id: "calculate_prompt"
       name: "Carbon Calculator"
       prompt_template:
@@ -63,12 +72,13 @@ definition:
           End with: "🤖 Carbon Tracker · GitLab Duo + Claude (Anthropic)"
         user: |
           {{goal}}
-          Pipeline job data: {{context}}
+          Pipeline job data: {{pipeline_data}}
           Calculate emissions and generate the full markdown report.
         placeholder: history
       unit_primitives: []
       params:
         timeout: 180
+
     - prompt_id: "publish_prompt"
       name: "Report Publisher"
       prompt_template:
@@ -78,12 +88,13 @@ definition:
           Do not modify the report. Confirm after posting.
         user: |
           {{goal}}
-          Carbon report: {{context}}
+          Carbon report: {{carbon_report}}
           Post this as a comment on the current Merge Request or Issue.
         placeholder: history
       unit_primitives: []
       params:
         timeout: 120
+
   routers:
     - from: "pipeline_fetcher"
       to: "carbon_calculator"
@@ -91,5 +102,6 @@ definition:
       to: "report_publisher"
     - from: "report_publisher"
       to: "end"
+
   flow:
     entry_point: "pipeline_fetcher"
