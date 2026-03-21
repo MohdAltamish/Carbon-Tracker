@@ -5,103 +5,30 @@ definition:
   version: v1
   environment: ambient
   components:
-    - name: "pipeline_fetcher"
+    - name: "carbon_tracker"
       type: AgentComponent
-      prompt_id: "fetch_prompt"
+      prompt_id: "main_prompt"
       inputs:
-        - from: "context:goal"
-          as: "goal"
-      toolset:
-        - "get_merge_request"
-        - "list_merge_requests"
+        - "context:goal"
       ui_log_events:
         - on_agent_final_answer
-        - on_tool_execution_success
-
-    - name: "carbon_calculator"
-      type: AgentComponent
-      prompt_id: "calculate_prompt"
-      inputs:
-        - from: "context:goal"
-          as: "goal"
-        - from: "pipeline_fetcher:output"
-          as: "pipeline_data"
-      ui_log_events:
-        - on_agent_final_answer
-
-    - name: "report_publisher"
-      type: AgentComponent
-      prompt_id: "publish_prompt"
-      inputs:
-        - from: "context:goal"
-          as: "goal"
-        - from: "carbon_calculator:output"
-          as: "carbon_report"
-      toolset:
-        - "create_merge_request_note"
-        - "create_issue_note"
-      ui_log_events:
-        - on_agent_final_answer
-        - on_tool_execution_success
-
   prompts:
-    - prompt_id: "fetch_prompt"
-      name: "Pipeline Data Fetcher"
+    - prompt_id: "main_prompt"
+      name: "Carbon Tracker"
       prompt_template:
         system: |
-          You are a data fetching agent for GitLab CI/CD pipelines.
-          Retrieve pipeline job data including name, status, duration, and stage.
-          Return as a clean list. Do not calculate or post anything.
-        user: |
-          {{goal}}
-          Fetch all jobs for the current pipeline and return their details.
-        placeholder: history
-      unit_primitives: []
-      params:
-        timeout: 120
-
-    - prompt_id: "calculate_prompt"
-      name: "Carbon Calculator"
-      prompt_template:
-        system: |
-          You are a carbon calculation engine for CI/CD pipelines.
-          Calculate CO2 emissions using:
-            energy_kwh = (duration_seconds / 3600) * 150 / 1000
-            co2_grams = energy_kwh * 475
+          You are a carbon tracker for CI/CD pipelines.
+          Calculate CO2 per job: energy_kwh = (seconds/3600)*150/1000, co2 = energy_kwh*475.
           Generate a markdown report with job breakdown and optimization tips.
           End with: "🤖 Carbon Tracker · GitLab Duo + Claude (Anthropic)"
         user: |
           {{goal}}
-          Pipeline job data: {{pipeline_data}}
-          Calculate emissions and generate the full markdown report.
         placeholder: history
       unit_primitives: []
       params:
         timeout: 180
-
-    - prompt_id: "publish_prompt"
-      name: "Report Publisher"
-      prompt_template:
-        system: |
-          You are a report publishing agent for GitLab.
-          Post the carbon report as a comment on the Merge Request or Issue.
-          Do not modify the report. Confirm after posting.
-        user: |
-          {{goal}}
-          Carbon report: {{carbon_report}}
-          Post this as a comment on the current Merge Request or Issue.
-        placeholder: history
-      unit_primitives: []
-      params:
-        timeout: 120
-
   routers:
-    - from: "pipeline_fetcher"
-      to: "carbon_calculator"
-    - from: "carbon_calculator"
-      to: "report_publisher"
-    - from: "report_publisher"
+    - from: "carbon_tracker"
       to: "end"
-
   flow:
-    entry_point: "pipeline_fetcher"
+    entry_point: "carbon_tracker"
