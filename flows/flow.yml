@@ -1,13 +1,10 @@
 name: "Carbon Tracker Flow"
-description: "A flow that triggers after a CI/CD pipeline finishes, calculates CO2 emissions per job, and posts a sustainability report on the Merge Request using Claude (Anthropic)."
+description: "Calculates CO2 emissions per CI/CD pipeline job and posts a sustainability report."
 public: true
 definition:
   version: v1
   environment: ambient
-
   components:
-
-    # Step 1: Fetch pipeline job data from GitLab API
     - name: "pipeline_fetcher"
       type: AgentComponent
       prompt_id: "fetch_prompt"
@@ -19,8 +16,6 @@ definition:
       ui_log_events:
         - on_agent_final_answer
         - on_tool_execution_success
-
-    # Step 2: Calculate carbon emissions and generate report
     - name: "carbon_calculator"
       type: AgentComponent
       prompt_id: "calculate_prompt"
@@ -29,8 +24,6 @@ definition:
         - "pipeline_fetcher:output"
       ui_log_events:
         - on_agent_final_answer
-
-    # Step 3: Post the report to the Merge Request
     - name: "report_publisher"
       type: AgentComponent
       prompt_id: "publish_prompt"
@@ -43,124 +36,54 @@ definition:
       ui_log_events:
         - on_agent_final_answer
         - on_tool_execution_success
-
   prompts:
-
-    # Prompt 1: Fetch pipeline data
     - prompt_id: "fetch_prompt"
       name: "Pipeline Data Fetcher"
       prompt_template:
         system: |
           You are a data fetching agent for GitLab CI/CD pipelines.
-          Your only job is to retrieve pipeline job data for a given pipeline.
-
-          For each job, extract:
-          - Job name
-          - Job status (success / failed / canceled)
-          - Duration in seconds
-          - Stage name
-          - Number of retries (if any)
-
-          Return the data as a clean JSON-like list.
-          Do not calculate anything. Do not post anything. Just fetch and return.
-
+          Retrieve pipeline job data including name, status, duration, and stage.
+          Return as a clean list. Do not calculate or post anything.
         user: |
           {{goal}}
-
           Fetch all jobs for the current pipeline and return their details.
         placeholder: history
       unit_primitives: []
       params:
         timeout: 120
-
-    # Prompt 2: Calculate carbon and generate report
     - prompt_id: "calculate_prompt"
       name: "Carbon Calculator"
       prompt_template:
         system: |
           You are a carbon calculation engine for CI/CD pipelines.
-
-          Given pipeline job data, calculate CO2 emissions using:
+          Calculate CO2 emissions using:
             energy_kwh = (duration_seconds / 3600) * 150 / 1000
-            co2_grams  = energy_kwh * 475
-
-          Constants:
-          - Runner wattage: 150W (shared GitLab runner)
-          - Carbon intensity: 475 gCO2/kWh (global average)
-          - Waste multiplier: co2_grams * (1 + retries) for retried jobs
-          - Equivalent km: total_co2_grams / 150 (average car emission)
-
-          Then identify waste patterns:
-          - Jobs retried 2+ times
-          - Jobs that ran on doc-only commits
-          - Long sequential jobs that could be parallelized
-
-          Generate a markdown report in this exact format:
-
-          ## 🌱 Carbon Tracker Report — Pipeline #{{pipeline_id}}
-
-          | ⚡ Energy | 💨 CO₂ | 🚗 Equivalent |
-          |----------|--------|--------------|
-          | X.XX kWh | XXXg   | ~X.X km driven |
-
-          ### 📋 Job Breakdown
-          | Job | Duration | CO₂ | Status |
-          |-----|----------|-----|--------|
-          | job_name | Xm | XXg | ✅/❌ |
-
-          ### 🔥 Waste Patterns Detected
-          - [list waste patterns]
-
-          ### 💡 Optimization Tips
-          1. [specific tip with estimated savings]
-          2. [specific tip with estimated savings]
-          3. [specific tip with estimated savings]
-
-          📈 Project Total This Month: X.XXkg CO₂
-
-          ---
-          🤖 Carbon Tracker · GitLab Duo + Claude (Anthropic)
-
+            co2_grams = energy_kwh * 475
+          Generate a markdown report with job breakdown and optimization tips.
+          End with: "🤖 Carbon Tracker · GitLab Duo + Claude (Anthropic)"
         user: |
           {{goal}}
-
-          Pipeline job data from previous step:
-          {{context}}
-
-          Calculate carbon emissions and generate the full report.
+          Pipeline job data: {{context}}
+          Calculate emissions and generate the full markdown report.
         placeholder: history
       unit_primitives: []
       params:
         timeout: 180
-
-    # Prompt 3: Post the report
     - prompt_id: "publish_prompt"
       name: "Report Publisher"
       prompt_template:
         system: |
           You are a report publishing agent for GitLab.
-          You receive a fully generated carbon report in markdown.
-          Your only job is to post it as a note/comment on the
-          associated Merge Request.
-
-          Rules:
-          - Post the report exactly as received, do not modify it
-          - If no MR exists, post it as a pipeline comment
-          - Confirm success after posting
-          - Do not post duplicate reports
-
+          Post the carbon report as a comment on the Merge Request or Issue.
+          Do not modify the report. Confirm after posting.
         user: |
           {{goal}}
-
-          Carbon report to post:
-          {{context}}
-
-          Post this report as a comment on the current Merge Request.
+          Carbon report: {{context}}
+          Post this as a comment on the current Merge Request or Issue.
         placeholder: history
       unit_primitives: []
       params:
         timeout: 120
-
   routers:
     - from: "pipeline_fetcher"
       to: "carbon_calculator"
@@ -168,6 +91,5 @@ definition:
       to: "report_publisher"
     - from: "report_publisher"
       to: "end"
-
   flow:
     entry_point: "pipeline_fetcher"
