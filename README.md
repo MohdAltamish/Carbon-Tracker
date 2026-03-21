@@ -15,6 +15,7 @@
 - [The Problem](#-the-problem)
 - [How It Works](#-how-it-works)
 - [Flow Architecture](#-flow-architecture)
+- [Standalone Agent](#-standalone-agent)
 - [Carbon Model](#-carbon-model)
 - [Sample Report](#-sample-report)
 - [Project Structure](#-project-structure)
@@ -79,30 +80,64 @@ Each step is a separate **AgentComponent** in the flow, passing its output to th
 
 ## 🏗️ Flow Architecture
 
-### `flow.yml` — 3-Agent Orchestration
+### `flows/flow.yml` — 3-Agent Orchestration
 
 ```
 pipeline_fetcher  →  carbon_calculator  →  report_publisher  →  end
 ```
 
+The flow uses `v1` definition format with `ambient` environment and three `AgentComponent` steps connected via routers.
+
 **Agent 1 — `pipeline_fetcher`**
-- Tools: `get_merge_request`, `list_merge_requests`
-- Job: Retrieve all pipeline job data (name, duration, status, stage)
-- Output: Structured list of jobs passed to next agent
+- Unit Primitives: `duo_chat`
+- Inputs: `context:goal` (the user's original request)
+- Job: Retrieve all pipeline job data (name, stage, duration, status, retries, manual flag) and detect docs-only commits by inspecting changed files
+- Output: Structured list of jobs passed to `carbon_calculator` via `from/as` binding
+- Timeout: 120s
 
 **Agent 2 — `carbon_calculator`**
-- No tools needed — pure AI reasoning
-- Job: Apply energy model to each job, identify waste patterns, generate full markdown report
-- Output: Complete carbon report passed to publisher
+- Unit Primitives: None (pure AI reasoning)
+- Inputs: `pipeline_data` from `pipeline_fetcher`
+- Job: Apply the energy model to each job, detect waste patterns (retries, unnecessary builds, parallelization opportunities), and generate the complete markdown report
+- Output: Full carbon report passed to `report_publisher` via `from/as` binding
+- Timeout: 120s
 
 **Agent 3 — `report_publisher`**
-- Tools: `create_merge_request_note`, `create_issue_note`
-- Job: Post the report as a comment on the MR or Issue
+- Unit Primitives: `duo_chat`
+- Inputs: `carbon_report` from `carbon_calculator` + `context:goal`
+- Job: Post the report as a comment on the MR or Issue using `create_merge_request_note` or `create_issue_note`
 - Output: Confirmation of posting
+- Timeout: 60s
 
-### `agent.yml` — Standalone Agent
+---
 
-A single standalone agent for simpler use cases — can be invoked directly from GitLab Duo Chat to analyze any pipeline on demand.
+## 🤖 Standalone Agent
+
+### `agents/agent.yml`
+
+A standalone agent for simpler use cases — can be invoked directly from GitLab Duo Chat to analyze any pipeline on demand. It combines all three flow steps into a single agent with the full carbon model embedded in its system prompt.
+
+**Available Tools:**
+
+| Tool | Purpose |
+|------|---------|
+| `create_merge_request_note` | Post carbon reports as MR comments |
+| `create_issue_note` | Post carbon reports as Issue comments |
+| `list_merge_request_diffs` | Detect docs-only commits by inspecting changed files |
+| `read_file` / `read_files` | Read repository files for context |
+| `list_issues` | Browse project issues |
+| `list_repository_tree` | Explore project file structure |
+| `list_work_items` | Access work items for context |
+| `create_issue` | Create follow-up issues for optimization recommendations |
+
+The standalone agent follows a 7-step workflow:
+1. Fetch MR and pipeline data using tools
+2. Extract job names, durations, statuses, and retry counts
+3. Apply the carbon model to each job
+4. Detect waste patterns
+5. Generate the full markdown report
+6. Post the report as a comment on the MR or Issue
+7. If no specific pipeline is mentioned, analyze the most recent pipeline on the current MR
 
 ---
 
@@ -188,26 +223,35 @@ This is what gets automatically posted to your Merge Request or Issue:
 ```
 carbon-tracker/
 ├── agents/
-│   └── agent.yml      ← Standalone Carbon Tracker agent definition
+│   └── agent.yml              ← Standalone Carbon Tracker agent (9 tools, full carbon model)
 ├── flows/
-│   └── flow.yml       ← 3-step multi-agent flow orchestration
-├── .ai-catalog-mapping.json  ← GitLab AI Catalog sync metadata
-├── README.md          ← This file
-└── LICENSE            ← MIT License
+│   └── flow.yml               ← 3-step multi-agent flow (fetcher → calculator → publisher)
+├── .ai-catalog-mapping.json   ← GitLab AI Catalog sync metadata (v1.0.0)
+├── README.md                  ← This file
+└── LICENSE                    ← MIT License
 ```
 
 ### `agents/agent.yml`
 Defines the standalone Carbon Tracker agent with:
-- System prompt containing the full carbon model and report instructions
-- Claude as the underlying AI model (via GitLab Duo default)
-- Tools for reading MR data and posting comments
+- System prompt containing the full carbon model (150W runner, 475 gCO2/kWh), waste detection rules, and report template
+- 9 tools: `create_merge_request_note`, `create_issue_note`, `list_merge_request_diffs`, `read_file`, `read_files`, `list_issues`, `list_repository_tree`, `list_work_items`, `create_issue`
+- Public visibility for catalog listing
 
 ### `flows/flow.yml`
 Defines the 3-agent orchestrated flow with:
-- 3 specialized `AgentComponent` steps
-- `from/as` input passing between steps
-- Dedicated prompts per step
-- Router configuration: `fetcher → calculator → publisher → end`
+- `v1` definition format with `ambient` environment
+- 3 specialized `AgentComponent` steps with dedicated prompt templates
+- `from/as` input passing between steps (`pipeline_data`, `carbon_report`)
+- `context:goal` injection for fetcher and publisher steps
+- Router configuration: `pipeline_fetcher → carbon_calculator → report_publisher → end`
+- Entry point: `pipeline_fetcher`
+- `ui_log_events: on_agent_final_answer` on all components for visibility
+
+### `.ai-catalog-mapping.json`
+Tracks catalog sync state for both the agent and flow:
+- Agent catalog ID: `gid://gitlab/Ai::Catalog::Item/1006016`
+- Flow catalog ID: `gid://gitlab/Ai::Catalog::Item/1006017`
+- Both synced at version `1.0.0` via git tag `v1.0.0`
 
 ---
 
@@ -246,9 +290,9 @@ Or with a specific pipeline:
 ```
 
 The flow will:
-1. Fetch the pipeline job data
-2. Calculate emissions per job
-3. Post the full carbon report as a comment — automatically
+1. **Fetcher** retrieves pipeline job data (names, durations, statuses, retries, changed files)
+2. **Calculator** applies the carbon model and detects waste patterns
+3. **Publisher** posts the full carbon report as a comment — automatically
 
 ---
 
@@ -258,8 +302,8 @@ The flow will:
 |------------|------|
 | **GitLab Duo Agent Platform** | Flow orchestration, agent execution, tool access |
 | **Claude (Anthropic)** | Carbon analysis, waste detection, report generation |
-| **GitLab Flows** | Multi-agent step orchestration |
-| **GitLab REST API** | Pipeline data retrieval, MR comment posting |
+| **GitLab Duo Flows (v1)** | Multi-agent step orchestration with `AgentComponent` |
+| **GitLab REST API** | Pipeline data retrieval, MR/Issue comment posting |
 | **YAML** | Agent and flow configuration |
 | **Markdown** | Structured report formatting |
 
