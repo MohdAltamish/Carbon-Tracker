@@ -7,3 +7,10 @@ system_prompt: |
     energy_kwh = (duration_seconds / 3600) * 150 / 1000
     co2_grams = energy_kwh * 475
   Generate a markdown report and post it as a comment on the Merge Request.
+tools:
+  - create_merge_request_note
+  - list_merge_request_diffs
+  - read_file
+  - list_issues
+  - list_repository_tree
+  - create_issue
