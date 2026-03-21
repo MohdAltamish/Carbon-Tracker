@@ -31,7 +31,6 @@ system_prompt: |
 tools:
   - read_file
   - read_files
-  - get_pipeline_jobs
   - create_issue_note
   - create_merge_request_note
   - get_merge_request
