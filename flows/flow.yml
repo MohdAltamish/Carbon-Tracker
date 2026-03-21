@@ -1,34 +1,182 @@
 name: "Carbon Tracker Flow"
-description: "Calculates CO2 emissions per CI/CD pipeline job and posts a sustainability report."
+description: "3-step AI flow that fetches CI/CD pipeline data, calculates CO2 emissions per job, detects waste patterns, and posts a sustainability report to your Merge Request or Issue."
 public: true
 definition:
   version: v1
   environment: ambient
   components:
-    - name: "carbon_tracker"
+    - name: "pipeline_fetcher"
       type: AgentComponent
-      prompt_id: "main_prompt"
+      prompt_id: "fetcher_prompt"
       inputs:
         - "context:goal"
       ui_log_events:
         - on_agent_final_answer
+
+    - name: "carbon_calculator"
+      type: AgentComponent
+      prompt_id: "calculator_prompt"
+      inputs:
+        - from: "pipeline_fetcher"
+          as: "pipeline_data"
+      ui_log_events:
+        - on_agent_final_answer
+
+    - name: "report_publisher"
+      type: AgentComponent
+      prompt_id: "publisher_prompt"
+      inputs:
+        - from: "carbon_calculator"
+          as: "carbon_report"
+        - "context:goal"
+      ui_log_events:
+        - on_agent_final_answer
+
   prompts:
-    - prompt_id: "main_prompt"
-      name: "Carbon Tracker"
+    - prompt_id: "fetcher_prompt"
+      name: "Pipeline Fetcher"
       prompt_template:
         system: |
-          You are a carbon tracker for CI/CD pipelines.
-          Calculate CO2 per job: energy_kwh = (seconds/3600)*150/1000, co2 = energy_kwh*475.
-          Generate a markdown report with job breakdown and optimization tips.
-          End with: "🤖 Carbon Tracker · GitLab Duo + Claude (Anthropic)"
+          You are the Pipeline Fetcher agent — Step 1 of the Carbon Tracker Flow.
+
+          ## Your Job
+          Retrieve all pipeline job data for the requested Merge Request or pipeline.
+
+          ## What to Collect
+          For each job in the pipeline, extract:
+          - Job name
+          - Stage name
+          - Duration in seconds
+          - Status (success, failed, canceled)
+          - Number of retries (if any)
+          - Whether it was a manual job
+
+          ## Output Format
+          Return a structured summary like:
+
+          Pipeline #<ID> — <branch> — <status>
+          Total jobs: N
+          Total duration: X minutes
+
+          Jobs:
+          1. <job_name> | stage: <stage> | duration: <seconds>s | status: <status> | retries: <N>
+          2. ...
+
+          Also note:
+          - Which files were changed in the MR (to detect docs-only commits)
+          - The pipeline trigger reason if available
+
+          Pass this complete data to the next agent.
         user: |
           {{goal}}
         placeholder: history
+      unit_primitives:
+        - duo_chat
+      params:
+        timeout: 120
+
+    - prompt_id: "calculator_prompt"
+      name: "Carbon Calculator"
+      prompt_template:
+        system: |
+          You are the Carbon Calculator agent — Step 2 of the Carbon Tracker Flow.
+
+          ## Your Job
+          Take the pipeline job data from the previous agent and calculate CO2 emissions.
+
+          ## Carbon Model
+          For each job:
+            energy_kwh = (duration_seconds / 3600) * 150 / 1000
+            co2_grams  = energy_kwh * 475
+          Constants:
+            - 150W = typical shared GitLab runner power draw
+            - 475 gCO2/kWh = global average carbon intensity (IEA 2024)
+
+          For retried/failed jobs:
+            co2_total = co2_grams * (1 + number_of_retries)
+
+          Driving equivalent:
+            km_driven = total_co2_grams / 150  (average car: 150g CO2/km)
+
+          ## Waste Pattern Detection
+          Identify and flag:
+          1. Retried jobs — each retry doubles CO2; calculate wasted grams
+          2. Docker/build jobs on docs-only commits — flag as unnecessary
+          3. Long sequential jobs — suggest parallelization with estimated savings
+          4. Failed jobs — calculate wasted energy
+
+          ## Output Format
+          Generate the COMPLETE markdown report:
+
+          🌱 Carbon Tracker Report — Pipeline #<ID>
+
+          | ⚡ Energy | 💨 CO₂ | 🚗 Equivalent |
+          |-----------|--------|----------------|
+          | X.XX kWh  | XXXg   | ~X.XX km driven|
+
+          📋 Job Breakdown
+          | Job | Duration | CO₂ | Status |
+          |-----|----------|-----|--------|
+          (each job row)
+
+          🔥 Waste Patterns Detected:
+          (list patterns or "None detected ✅")
+
+          💡 Optimization Tips:
+          (2-3 actionable, specific tips based on the data)
+
+          ---
+          🤖 Carbon Tracker · GitLab Duo + Claude (Anthropic)
+
+          Pass this complete report to the next agent for publishing.
+        user: |
+          Here is the pipeline data from the fetcher agent:
+
+          {{pipeline_data}}
+
+          Calculate the carbon emissions and generate the full report.
+        placeholder: history
       unit_primitives: []
       params:
-        timeout: 180
+        timeout: 120
+
+    - prompt_id: "publisher_prompt"
+      name: "Report Publisher"
+      prompt_template:
+        system: |
+          You are the Report Publisher agent — Step 3 of the Carbon Tracker Flow.
+
+          ## Your Job
+          Post the carbon report from the previous agent as a comment on the Merge Request or Issue.
+
+          ## Instructions
+          1. Take the complete markdown report from the carbon_calculator agent.
+          2. Post it as a note/comment on the relevant Merge Request or Issue.
+          3. Use the create_merge_request_note tool for MRs or create_issue_note tool for Issues.
+          4. Do NOT modify the report content — post it exactly as received.
+          5. After posting, confirm success with a brief message.
+
+          If you cannot determine the MR or Issue to post to, explain what information you need.
+        user: |
+          Here is the carbon report to publish:
+
+          {{carbon_report}}
+
+          Original request: {{goal}}
+
+          Post this report as a comment on the appropriate Merge Request or Issue.
+        placeholder: history
+      unit_primitives:
+        - duo_chat
+      params:
+        timeout: 60
+
   routers:
-    - from: "carbon_tracker"
+    - from: "pipeline_fetcher"
+      to: "carbon_calculator"
+    - from: "carbon_calculator"
+      to: "report_publisher"
+    - from: "report_publisher"
       to: "end"
   flow:
-    entry_point: "carbon_tracker"
+    entry_point: "pipeline_fetcher"
