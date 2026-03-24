@@ -63,9 +63,11 @@ tools:
   - create_merge_request_note
   - create_issue_note
   - list_merge_request_diffs
-  - read_file
-  - read_files
+  - get_repository_file
+  - get_merge_request
   - list_issues
   - list_repository_tree
   - list_work_items
+  - list_commits
+  - list_all_merge_request_notes
   - create_issue
