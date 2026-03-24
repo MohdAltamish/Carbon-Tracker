@@ -10,6 +10,15 @@ definition:
       prompt_id: "fetcher_prompt"
       inputs:
         - "context:goal"
+      toolset:
+        - "get_merge_request"
+        - "list_merge_request_diffs"
+        - "list_commits"
+        - "list_all_merge_request_notes"
+        - "get_job_logs"
+        - "get_pipeline_failing_jobs"
+        - "list_issues"
+        - "list_work_items"
       ui_log_events:
         - on_agent_final_answer
 
@@ -29,6 +38,10 @@ definition:
         - from: "carbon_calculator"
           as: "carbon_report"
         - "context:goal"
+      toolset:
+        - "create_merge_request_note"
+        - "create_issue_note"
+        - "create_work_item_note"
       ui_log_events:
         - on_agent_final_answer
 
@@ -136,7 +149,8 @@ definition:
 
           Calculate the carbon emissions and generate the full report.
         placeholder: history
-      unit_primitives: []
+      unit_primitives:
+        - duo_chat
       params:
         timeout: 120
 
@@ -152,7 +166,7 @@ definition:
           ## Instructions
           1. Take the complete markdown report from the carbon_calculator agent.
           2. Post it as a note/comment on the relevant Merge Request or Issue.
-          3. Use the create_merge_request_note tool for MRs or create_issue_note tool for Issues.
+          3. Use the create_merge_request_note tool for MRs, create_issue_note tool for Issues, or create_work_item_note for work items.
           4. Do NOT modify the report content — post it exactly as received.
           5. After posting, confirm success with a brief message.
 
